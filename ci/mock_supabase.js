@@ -45,7 +45,7 @@
             const imgs = Array.isArray(d.imgs) ? d.imgs.filter((x) => typeof x === "string").slice(0, 3) : [];
             const t = String(d.t || "").trim().slice(0, 500);
             if (!t && !imgs.length) return { data: null, error: { code: "P0001", message: "СИСТЕМА: сообщение от 1 до 500 символов." } };
-            d = { by: M.myUid(), pid: pl.pid, n: pl.name || "", t, ...(imgs.length ? { imgs } : {}), at: Date.now() };
+            d = { by: M.myUid(), pid: pl.pid, n: pl.name || "", t, ...(imgs.length ? { imgs } : {}), ...(typeof d.re === "string" && /^[A-Za-z0-9._-]{6,60}$/.test(d.re) ? { re: d.re } : {}), at: Date.now() };
           }
           // v30: реакции в чате (как триггер сервера): только свои, только участник группы
           if (/^g\/[^/]+\/react\//.test(r.path)) {

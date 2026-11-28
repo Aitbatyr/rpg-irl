@@ -4,9 +4,10 @@ def make(seed=7):
     random.seed(seed)
     TZ = 5 * 3600 * 1000
     now = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=5)
-    TODAY = now.strftime('%Y-%m-%d')
+    TODAY = (now - datetime.timedelta(hours=4)).strftime('%Y-%m-%d')  # игровой день начинается в 4:00 (с полуночи до 4:00 ещё вчерашний)
     def ms(day, h, m=0):
         d = datetime.datetime.strptime(day, '%Y-%m-%d').replace(tzinfo=datetime.timezone.utc)
+        if h < 4: h += 4  # время до 4:00 относилось бы к прошлому игровому дню
         return int(d.timestamp() * 1000) - TZ + (h * 3600 + m * 60) * 1000
     start = datetime.date(2026, 10, 15); d = start; days = []
     while d.isoformat() < TODAY: days.append(d.isoformat()); d += datetime.timedelta(days=1)

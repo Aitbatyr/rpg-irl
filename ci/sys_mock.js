@@ -1,9 +1,9 @@
 // СГЕНЕРИРОВАНО fn/mkcore.py: серверная логика v28 для тестов сайта
 (() => {
 const { makeCore } = (() => {
-// СГЕНЕРИРОВАНО fn/mkcore.py из index.html (APP_VERSION 36). Не править руками: меняй index.html и пересобирай.
+// СГЕНЕРИРОВАНО fn/mkcore.py из index.html (APP_VERSION 37). Не править руками: меняй index.html и пересобирай.
 // Тот же код подсчёта опыта, что в браузере. Сервер (функция sys) и тесты считают им опыт игроков.
-const CORE_VERSION = 36;
+const CORE_VERSION = 37;
 function makeCore(clock) {
   "use strict";
   const noop = () => {};
@@ -278,7 +278,7 @@ let storyFormOpen = false, proofOpen = null, extendOpen = null, delConfirm = nul
 let pickDismissed = false, reclaiming = false, ensuring = false;
 const lastLevel = {};
 const lastHtml = {};
-const APP_VERSION = 36;
+const APP_VERSION = 37;
 let remEdit = null;
 let tab = "today", friendId = null, verifyCount = 0, adminPend = 0;
 let openGrp = "", editTask = null, tplEdit = null, linkAvail = false;
@@ -325,6 +325,10 @@ const mainPid = () => me || viewId;
 const fold = (key, sum, body) => '<details class="fold" data-key="' + key + '"' + (openKeys.has(key) ? " open" : "") + "><summary>" + sum + "</summary>" + body + "</details>";
 const plQuest = (n) => (n % 10 === 1 && n % 100 !== 11 ? "квест" : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? "квеста" : "квестов");
 const NEWS = [
+  { v: 37, date: "2026-11-28", title: "Ответ цитатой в чате", items: [
+    "В чате группы можно ответить на конкретное сообщение: нажми на него и выбери ↩. Над ответом будет кусок исходного сообщения, нажми на него, и чат прокрутится к оригиналу.",
+    "Рё 🤖 теперь видит фото в чате и тоже иногда отвечает цитатой. Ещё она помнит, что вы планировали (экзамен, поездка), и может потом спросить, как прошло.",
+  ] },
   { v: 36, date: "2026-11-28", title: "Магазин, новые вещи и «Обсуждения»", items: [
     "Магазин: примерка и разделы теперь закреплены сверху. Листаешь список вещей и сразу видишь, как вещь смотрится на тебе.",
     "Исправлено: при выборе фона и других вещей сайт подвисал на долю секунды (на телефоне дольше). Теперь примерка и «Надеть» срабатывают сразу.",
