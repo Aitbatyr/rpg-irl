@@ -80,6 +80,18 @@
         Object.assign(docs[a.p_path], JSON.parse(JSON.stringify(a.p_patch))); window.__writes.push(["update", a.p_path, a.p_patch]); fire(a.p_path, "UPDATE");
         return { data: null, error: null };
       }
+      if (name === "g_chat_del") {
+        const me = M.myUid(), pl = Object.entries(docs).find(([k]) => k === "pl/" + me), gid = pl && pl[1].gid, p = "g/" + gid + "/chat/" + a.p_id, d = docs[p];
+        if (!d) return { data: null, error: { code: "P0001", message: "СИСТЕМА: этого сообщения уже нет." } };
+        if (d.del) return { data: null, error: null };
+        const role = ((docs["g/" + gid + "/info"] || {}).members || {})[pl[1].pid]?.role || "member";
+        if (d.sys) { delete docs[p]; window.__writes.push(["delete", p]); fire(p, "DELETE"); return { data: null, error: null }; }
+        if (d.by !== me && role !== "lead" && role !== "helper") return { data: null, error: { code: "P0001", message: "СИСТЕМА: это сообщение удалить нельзя." } };
+        docs[p] = { by: d.by, pid: d.pid, n: d.n, at: d.at, t: "", del: { by: me, pid: pl[1].pid, n: pl[1].name || "", r: d.by === me ? "self" : role, at: Date.now() } };
+        window.__writes.push(["chatdel", p]); fire(p, "UPDATE");
+        for (const k of Object.keys(docs)) if (k.startsWith("g/" + gid + "/react/" + a.p_id + "__")) { delete docs[k]; fire(k, "DELETE"); }
+        return { data: null, error: null };
+      }
       return { data: null, error: { message: "no rpc" } };
     },
     functions: {

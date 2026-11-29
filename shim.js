@@ -198,6 +198,13 @@
     send(gid, payload) { const ch = typCh[gid]; if (!ch) return; try { const r = ch.send({ type: "broadcast", event: "typing", payload }); if (r && r.catch) r.catch(() => {}); } catch {} },
   });
 
+  // ---------- v38: удалить сообщение в чате группы: остаётся «Сообщение удалено» и кто удалил (права проверяет база) ----------
+  window.SISTEMA_CHATDEL = async (gid, id) => {
+    const { error } = await sb.rpc("g_chat_del", { p_id: id });
+    if (error) throw mapErr(error);
+    notify("g/" + gid + "/chat", "g/" + gid + "/chat/" + id);
+  };
+
   // ---------- push-уведомления ----------
   const FN = CFG.url + "/functions/v1/push";
   const b64u = (s) => { const p = "=".repeat((4 - (s.length % 4)) % 4), b = atob((s + p).replace(/-/g, "+").replace(/_/g, "/")); return Uint8Array.from(b, (c) => c.charCodeAt(0)); };
