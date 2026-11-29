@@ -1,6 +1,8 @@
 /* «Система» · прослойка: те же вызовы, что давал claude.ai (db, user, assets, room), но поверх Supabase. */
 (() => {
   "use strict";
+  // v39: язык как у страницы (index.en.html → lang="en")
+  const L = (ru, en) => (document.documentElement.lang === "en" ? en : ru);
   const CFG = window.SISTEMA_CONFIG || {};
   const sb = window.supabase.createClient(CFG.url, CFG.key, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
   window.SISTEMA_BLOB = (id) => CFG.url + "/storage/v1/object/public/blobs/" + encodeURIComponent(id);
@@ -262,9 +264,9 @@
   window.SISTEMA_FN = async (body) => {
     try {
       const { data, error } = await sb.functions.invoke("sys", { body });
-      if (error) { let m = ""; try { const j = await error.context.json(); m = j && j.error; } catch {} return { ok: false, error: m || "Нет связи с сервером. Попробуй ещё раз." }; }
-      return data || { ok: false, error: "Пустой ответ сервера." };
-    } catch { return { ok: false, error: "Нет связи с сервером. Попробуй ещё раз." }; }
+      if (error) { let m = ""; try { const j = await error.context.json(); m = j && j.error; } catch {} return { ok: false, error: m || L("Нет связи с сервером. Попробуй ещё раз.", "No connection to the server. Try again.") }; }
+      return data || { ok: false, error: L("Пустой ответ сервера.", "Empty server response.") };
+    } catch { return { ok: false, error: L("Нет связи с сервером. Попробуй ещё раз.", "No connection to the server. Try again.") }; }
   };
   window.claude = Object.freeze({
     use: async (name) => {
@@ -295,22 +297,22 @@
     let ov = document.getElementById("authOv");
     if (!ov) { ov = document.createElement("div"); ov.id = "authOv"; document.body.appendChild(ov); }
     const reset = mode === "newpass";
-    ov.innerHTML = '<form class="box" id="authForm" autocomplete="on"><h1>СИСТЕМА<span style="color:var(--sys,#5ec8ff)">.</span></h1>' +
-      '<div style="font-size:14px;color:var(--muted,#7f95ba)">' + (reset ? "Придумай новый пароль." : mode === "up" ? "Создай аккаунт: почта и пароль от 6 символов." : "Вход в систему.") + "</div>" +
-      (reset ? "" : '<input type="email" id="authEmail" placeholder="Почта" required autocomplete="email">') +
-      '<input type="password" id="authPass" placeholder="' + (reset ? "Новый пароль" : "Пароль") + '" required minlength="6" autocomplete="' + (mode === "in" ? "current-password" : "new-password") + '">' +
+    ov.innerHTML = '<form class="box" id="authForm" autocomplete="on"><h1>' + L("СИСТЕМА", "SYSTEM") + '<span style="color:var(--sys,#5ec8ff)">.</span></h1>' +
+      '<div style="font-size:14px;color:var(--muted,#7f95ba)">' + (reset ? L("Придумай новый пароль.", "Choose a new password.") : mode === "up" ? L("Создай аккаунт: почта и пароль от 6 символов.", "Create an account: email and a password of 6+ characters.") : L("Вход в систему.", "Sign in to the System.")) + "</div>" +
+      (reset ? "" : '<input type="email" id="authEmail" placeholder="' + L("Почта", "Email") + '" required autocomplete="email">') +
+      '<input type="password" id="authPass" placeholder="' + (reset ? L("Новый пароль", "New password") : L("Пароль", "Password")) + '" required minlength="6" autocomplete="' + (mode === "in" ? "current-password" : "new-password") + '">' +
       '<div class="msg" id="authMsg">' + esc(msg || "") + "</div>" +
-      '<div class="row"><button class="btn" type="submit">' + (reset ? "Сохранить" : mode === "up" ? "Создать аккаунт" : "Войти") + "</button>" +
-      (reset ? "" : '<button class="btn ghost" type="button" id="authSwitch">' + (mode === "up" ? "У меня уже есть аккаунт" : "Создать аккаунт") + "</button>") + "</div>" +
-      (mode === "in" ? '<button class="lnk" type="button" id="authForgot">Забыл пароль</button>' : "") + "</form>";
+      '<div class="row"><button class="btn" type="submit">' + (reset ? L("Сохранить", "Save") : mode === "up" ? L("Создать аккаунт", "Create account") : L("Войти", "Sign in")) + "</button>" +
+      (reset ? "" : '<button class="btn ghost" type="button" id="authSwitch">' + (mode === "up" ? L("У меня уже есть аккаунт", "I already have an account") : L("Создать аккаунт", "Create account")) + "</button>") + "</div>" +
+      (mode === "in" ? '<button class="lnk" type="button" id="authForgot">' + L("Забыл пароль", "Forgot password") + '</button>' : "") + "</form>";
     const f = document.getElementById("authForm"), m = document.getElementById("authMsg");
     const sw = document.getElementById("authSwitch"); if (sw) sw.onclick = () => { mode = mode === "up" ? "in" : "up"; showLogin(); };
     const fg = document.getElementById("authForgot");
     if (fg) fg.onclick = async () => {
       const email = (document.getElementById("authEmail").value || "").trim();
-      if (!email) { m.textContent = "Впиши почту, и я пришлю ссылку для нового пароля."; return; }
+      if (!email) { m.textContent = L("Впиши почту, и я пришлю ссылку для нового пароля.", "Enter your email and I'll send a link to set a new password."); return; }
       const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname });
-      m.textContent = error ? "Не получилось: " + error.message : "Письмо отправлено. Открой ссылку из него на этом устройстве.";
+      m.textContent = error ? L("Не получилось: ", "Failed: ") + error.message : L("Письмо отправлено. Открой ссылку из него на этом устройстве.", "Email sent. Open the link from it on this device.");
     };
     f.onsubmit = async (e) => {
       e.preventDefault();
@@ -326,11 +328,11 @@
         const email = document.getElementById("authEmail").value.trim();
         const r = mode === "up" ? await sb.auth.signUp({ email, password }) : await sb.auth.signInWithPassword({ email, password });
         if (r.error) throw r.error;
-        if (!r.data.session) { m.textContent = "Аккаунт создан. Подтверди почту по ссылке из письма и войди."; mode = "in"; return; }
+        if (!r.data.session) { m.textContent = L("Аккаунт создан. Подтверди почту по ссылке из письма и войди.", "Account created. Confirm your email with the link we sent, then sign in."); mode = "in"; return; }
         await onSession();
       } catch (err) {
         const t = String((err && err.message) || err);
-        m.textContent = /Invalid login/i.test(t) ? "Неверная почта или пароль." : /already registered/i.test(t) ? "Такая почта уже зарегистрирована. Нажми «У меня уже есть аккаунт»." : /Password should/i.test(t) ? "Пароль слишком короткий." : "Ошибка: " + t;
+        m.textContent = /Invalid login/i.test(t) ? L("Неверная почта или пароль.", "Wrong email or password.") : /already registered/i.test(t) ? L("Такая почта уже зарегистрирована. Нажми «У меня уже есть аккаунт».", "This email is already registered. Tap “I already have an account”.") : /Password should/i.test(t) ? L("Пароль слишком короткий.", "The password is too short.") : L("Ошибка: ", "Error: ") + t;
       }
       btn.disabled = false;
     };
@@ -349,7 +351,7 @@
   async function onSession() {
     if (account) return;
     const a = await loadAccount();
-    if (!a) { showLogin("Не удалось загрузить аккаунт. Обнови страницу."); return; }
+    if (!a) { showLogin(L("Не удалось загрузить аккаунт. Обнови страницу.", "Couldn't load the account. Reload the page.")); return; }
     account = a;
     const ov = document.getElementById("authOv"); if (ov) ov.remove();
     startRealtime();
@@ -362,7 +364,7 @@
   function addFooter() {
     const f = document.createElement("div");
     f.className = "authfoot";
-    f.innerHTML = "<span>" + esc(account.email || "") + '</span><button type="button" id="authOut">Выйти</button>';
+    f.innerHTML = "<span>" + esc(account.email || "") + '</span><button type="button" id="authOut">' + L("Выйти", "Sign out") + '</button>';
     const foot = document.querySelector(".foot");
     if (foot) { foot.insertAdjacentHTML("beforeend", '<span aria-hidden="true">·</span>'); f.style.cssText = "display:inline-flex;gap:8px;padding:0"; foot.appendChild(f); }
     else document.body.appendChild(f);

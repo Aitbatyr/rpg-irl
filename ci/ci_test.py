@@ -6,15 +6,15 @@ sys.path.insert(0, os.path.dirname(__file__))
 from ci_data import make
 from playwright.async_api import async_playwright
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
-def page_html():
-    h = open(os.path.join(ROOT, 'index.html'), encoding='utf-8').read()
+def page_html(name='index.html'):
+    h = open(os.path.join(ROOT, name), encoding='utf-8').read()
     mock = open(os.path.join(ROOT, 'ci', 'sys_mock.js'), encoding='utf-8').read() + '\n' + open(os.path.join(ROOT, 'ci', 'mock_supabase.js'), encoding='utf-8').read()
     data = json.dumps(make(), ensure_ascii=False).replace('</script', '<\\/script')
     h = re.sub(r'<script src="vendor/supabase\.js[^"]*"></script>', lambda m: '<script>window.__MOCK=' + data + ';</script><script>' + mock + '</script>', h)
     h = re.sub(r'<script src="config\.js[^"]*"></script>', lambda m: '<script>window.SISTEMA_CONFIG={url:"https://ci.invalid",key:"ci"};</script>', h)
     h = re.sub(r'<script src="shim\.js[^"]*"></script>', lambda m: '<script src="shim.js"></script>', h)
     h = re.sub(r'<link[^>]+fonts\.googleapis[^>]*>', '', h)
-    out = os.path.join(ROOT, 'ci', '_page.html')
+    out = os.path.join(ROOT, 'ci', '_page' + ('_en' if 'en' in name else '') + '.html')
     open(out, 'w', encoding='utf-8').write(h.replace('<script src="shim.js"></script>', '<script src="../shim.js"></script>'))
     return out
 FAIL = []
@@ -88,6 +88,20 @@ async def run():
             check(await pg.evaluate("!document.querySelector('#migrNote .migrn') && document.getElementById('migrOv').hidden"), '«Сохранить все» переводит все старые квесты')
             check(not errs, 'ошибок JavaScript нет' + (f': {errs[:3]}' if errs else ''))
             await pg.close()
+        # v39: английская сборка открывается, интерфейс по-английски, без ошибок
+        print('== английская версия')
+        pg = await b.new_page(viewport={'width': 390, 'height': 844}); errs = []
+        pg.on('pageerror', lambda e: errs.append(str(e)))
+        await pg.goto('file://' + page_html('index.en.html')); await pg.wait_for_timeout(3000)
+        check(await pg.evaluate("document.documentElement.lang") == 'en', 'EN: lang="en"')
+        tabs = await pg.evaluate("[...document.querySelectorAll('#tabs .tab, nav [data-act=tab]')].map(e => e.textContent.trim()).join(' ')")
+        check('Today' in tabs and 'Profile' in tabs and not re.search('[А-Яа-я]', tabs), f'EN: вкладки по-английски ({tabs[:60]})')
+        await pg.click('#migrLater'); await pg.wait_for_timeout(500)
+        await pg.fill('#qTitle', 'CI quest'); await pg.wait_for_timeout(200); await pg.click('#addBtn'); await pg.wait_for_timeout(800)
+        qt = await pg.evaluate("document.getElementById('quests').innerText")
+        check('CI quest' in qt and 'TASK' in qt, 'EN: квест добавляется, метки по-английски')
+        check(not errs, 'EN: ошибок JavaScript нет' + (f': {errs[:3]}' if errs else ''))
+        await pg.close()
         await b.close()
 asyncio.run(run())
 print('ИТОГ:', 'всё прошло' if not FAIL else f'провалено {len(FAIL)}')
