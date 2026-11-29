@@ -23,7 +23,7 @@
       lt(c, v) { st.filters.push((r) => getJ(r, c) != null && getJ(r, c) < v); return b; },
       lte(c, v) { st.filters.push((r) => getJ(r, c) != null && getJ(r, c) <= v); return b; },
       in(c, vs) { st.filters.push((r) => vs.includes(getJ(r, c))); return b; },
-      order() { return b; },
+      order(c, o) { st.ord = { c, asc: !(o && o.ascending === false) }; return b; },
       limit(n) { st.lim = n; return b; },
       maybeSingle() { st.single = true; return b; },
       upsert(rows) { st.op = "upsert"; st.payload = [].concat(rows); return b; },
@@ -65,6 +65,7 @@
       if (st.op === "delete") { rows.forEach((r) => { delete docs[r.path]; window.__writes.push(["delete", r.path]); fire(r.path, "DELETE"); }); return { data: null, error: null }; }
       if (st.op === "update") { rows.forEach((r) => Object.assign(r, st.payload)); window.__writes.push(["acc-update", st.payload]); return { data: JSON.parse(JSON.stringify(rows)), error: null }; }
       rows = rows.slice().sort((a, b) => String(a.id || "").localeCompare(String(b.id || "")));
+      if (st.ord) { const { c, asc } = st.ord; rows = rows.slice().sort((x, y) => { const a = getJ(x, c), z = getJ(y, c); return (a < z ? -1 : a > z ? 1 : 0) * (asc ? 1 : -1); }); }
       if (st.lim) rows = rows.slice(0, st.lim);
       rows = JSON.parse(JSON.stringify(rows));
       return { data: st.single ? rows[0] || null : rows, error: null };

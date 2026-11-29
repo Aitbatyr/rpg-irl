@@ -78,9 +78,10 @@
         if (op === ">=") q = q.gte(c, String(v)); else if (op === "<") q = q.lt(c, String(v)); else if (op === "==") q = q.eq(c, String(v));
         else if (op === ">") q = q.gt(c, String(v)); else if (op === "<=") q = q.lte(c, String(v));
       }
-      const { data, error } = await q.order("id").limit(lim);
+      // v40: при лимите берём САМЫЕ НОВЫЕ документы (id растут со временем), а не самые старые; наружу как раньше, по возрастанию id
+      const { data, error } = await q.order("id", { ascending: false }).limit(lim);
       if (error) throw mapErr(error);
-      return data || [];
+      return (data || []).reverse();
     };
     const api = {
       where: (k, op, v) => coll(path, filters.concat([[k, op, v]]), lim),
