@@ -1,9 +1,9 @@
 // СГЕНЕРИРОВАНО fn/mkcore.py: серверная логика v28 для тестов сайта
 (() => {
 const { makeCore } = (() => {
-// СГЕНЕРИРОВАНО fn/mkcore.py из index.html (APP_VERSION 38). Не править руками: меняй index.html и пересобирай.
+// СГЕНЕРИРОВАНО fn/mkcore.py из index.html (APP_VERSION 39). Не править руками: меняй index.html и пересобирай.
 // Тот же код подсчёта опыта, что в браузере. Сервер (функция sys) и тесты считают им опыт игроков.
-const CORE_VERSION = 38;
+const CORE_VERSION = 39;
 function makeCore(clock) {
   "use strict";
   const noop = () => {};
@@ -17,6 +17,11 @@ const BASE_PLAYERS = [
   { id: "aldiyar", name: "Алдияр" },
   { id: "nursultan", name: "Нурсултан" },
 ];
+// v39: язык интерфейса. Исходник русский; build.py собирает index.en.html, переводя строки по i18n/en.json (lang="en" у <html>)
+const LANG = document.documentElement && document.documentElement.lang === "en" ? "en" : "ru"; // на сервере (fn/core.js) всегда ru
+const DEC = LANG === "en" ? "." : ",";
+// множественное число: русские три формы (1 квест, 2 квеста, 5 квестов), в английском 1 и остальное
+const ruPl = (n, a, b, c) => (LANG === "en" ? (Math.abs(n) === 1 ? a : c) : n % 10 === 1 && n % 100 !== 11 ? a : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? b : c);
 let PLAYERS = BASE_PLAYERS.map((p) => ({ ...p }));
 const MAX_ACTIVE = 12;
 const STATS = [
@@ -48,7 +53,7 @@ const taskXp = (t) => (isNewQ(t) ? xpOf(t.m, t.e, t.l) : RANKS[t.rank] ? RANKS[t
 const taskBig = (t) => !isNewQ(t) && !!RANKS[t.rank] && RANKS[t.rank].big;
 const taskMin = (t) => (isNewQ(t) ? t.m : 0);
 const OLD_MEL = { E: [4, 1, 2], D: [5, 1, 2], C: [7, 1, 2] }; // старый повтор при правке: E = 15 мин, D = 30 мин, C = 1 ч, тот же опыт
-const fmtMin = (m) => (m < 60 ? m + " мин" : String(Math.round((m / 60) * 100) / 100).replace(".", ",") + " ч");
+const fmtMin = (m) => (m < 60 ? m + " мин" : String(Math.round((m / 60) * 100) / 100).replace(".", DEC) + " ч");
 const fmtHM = (m) => (m < 60 ? Math.max(0, m) + " мин" : Math.floor(m / 60) + " ч" + (m % 60 ? " " + (m % 60) + " мин" : ""));
 const xpTier = (xp) => (xp <= 10 ? "E" : xp <= 20 ? "D" : xp <= 40 ? "C" : xp <= 80 ? "B" : xp <= 160 ? "A" : "S"); // только сила искр, нигде не показывается
 const qCol = (t) => (isNewQ(t) && t.m === 0 ? "var(--ok)" : "var(--sys)");
@@ -137,7 +142,7 @@ const joinedOf = (pid) => { const p = PLAYERS.find((x) => x.id === pid); return 
 const MONTHS = ["янв", "фев", "мар", "апр", "мая", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"];
 const nice = (s) => { const [, m, d] = s.split("-").map(Number); return d + " " + MONTHS[m - 1]; };
 const num = (x) => (Number.isFinite(Number(x)) ? Number(x) : 0);
-const fmt = (x) => String(Math.round(x * 100) / 100).replace(".", ",");
+const fmt = (x) => String(Math.round(x * 100) / 100).replace(".", DEC);
 const statOf = (k) => STATS.find((s) => s.k === k);
 // иконки характеристик: свои линейные SVG 24×24 в стиле системы
 const ICO = {
@@ -162,7 +167,7 @@ function statListHtml(act, sel) {
 }
 const WD = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
 const wdOf = (s) => ((new Date(toUTC(s)).getUTCDay() + 6) % 7) + 1; // 1 = Пн … 7 = Вс
-const plDays = (n) => (n % 10 === 1 && n % 100 !== 11 ? "день" : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? "дня" : "дней");
+const plDays = (n) => ruPl(n, "день", "дня", "дней");
 function repOf(tp) {
   const r = tp && tp.rep;
   if (!r || r.type === "daily") return { type: "daily" };
@@ -278,7 +283,7 @@ let storyFormOpen = false, proofOpen = null, extendOpen = null, delConfirm = nul
 let pickDismissed = false, reclaiming = false, ensuring = false;
 const lastLevel = {};
 const lastHtml = {};
-const APP_VERSION = 38;
+const APP_VERSION = 39;
 let remEdit = null;
 let tab = "today", friendId = null, verifyCount = 0, adminPend = 0;
 let openGrp = "", editTask = null, tplEdit = null, linkAvail = false;
@@ -323,8 +328,13 @@ const saveOpen = () => { try { localStorage.setItem("sys.open", JSON.stringify([
 const store = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch {} } };
 const mainPid = () => me || viewId;
 const fold = (key, sum, body) => '<details class="fold" data-key="' + key + '"' + (openKeys.has(key) ? " open" : "") + "><summary>" + sum + "</summary>" + body + "</details>";
-const plQuest = (n) => (n % 10 === 1 && n % 100 !== 11 ? "квест" : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? "квеста" : "квестов");
+const plQuest = (n) => ruPl(n, "квест", "квеста", "квестов");
 const NEWS = [
+  { v: 39, date: "2026-11-29", title: "English и обновлённый гайд", items: [
+    "Сайт теперь есть на английском. ⚙ Настройки → «Язык»: русский или English. Выбор запоминается в аккаунте и действует на всех устройствах. То, что пишут игроки (квесты, чат, дневник), не переводится.",
+    "Новичкам с нерусским языком телефона сайт сам откроется на английском. У тех, кто уже играет, язык сам не поменяется.",
+    "Гайд обновлён: убраны устаревшие места (полночь вместо 4 утра, «Пати» и «Статус», буквы рангов у повторов, двигающиеся за курсором фоны), добавлены «Обсуждения», «Графика» и все виды уведомлений.",
+  ] },
   { v: 38, date: "2026-11-29", title: "Удалённые сообщения как в WhatsApp", items: [
     "Удалённое сообщение в чате группы больше не исчезает бесследно: на его месте «🚫 Сообщение удалено». Если его удалил лидер или помощник, видно кто.",
     "Сообщения о багах: закрытые теперь удаляются совсем через 7 дней после закрытия, чтобы не копились.",
