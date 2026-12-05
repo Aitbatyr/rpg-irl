@@ -4,6 +4,9 @@
   // v39: язык как у страницы (index.en.html → lang="en")
   const L = (ru, en) => (document.documentElement.lang === "en" ? en : ru);
   const CFG = window.SISTEMA_CONFIG || {};
+  // v45: ссылка «Reset password» приходит с #...type=recovery, а supabase-js стирает адрес при старте. Запоминаем до него,
+  // иначе сайт видел сессию, входил и закрывал поле нового пароля (оно мигало и пропадало)
+  const RECOVERY = /type=recovery/.test(location.hash);
   const sb = window.supabase.createClient(CFG.url, CFG.key, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
   window.SISTEMA_BLOB = (id) => CFG.url + "/storage/v1/object/public/blobs/" + encodeURIComponent(id);
   let account = null, readyRes;
@@ -487,7 +490,8 @@
       history.replaceState(null, "", location.pathname + location.search);
     }
     const { data } = await sb.auth.getSession();
-    if (data && data.session && !/type=recovery/.test(location.hash)) await onSession();
+    if (RECOVERY || mode === "newpass") { if (mode !== "newpass") { mode = "newpass"; showLogin(); } }
+    else if (data && data.session) await onSession();
     else if (!document.getElementById("authOv")) showLogin(linkMsg);
   })();
 })();
