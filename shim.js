@@ -133,6 +133,7 @@
   }
   const dbApi = Object.freeze({ doc: docRef, collection: (p) => coll(p) });
 
+  let live = false;
   function startRealtime() {
     let was = false;
     sb.channel("docs-live")
@@ -142,11 +143,17 @@
         if (p.eventType === "DELETE") notify(collOf(path), path, null);
         else notify(collOf(path), path, p.new && p.new.data !== undefined && !(p.errors && p.errors.length) ? { data: p.new.data } : undefined);
       })
-      .subscribe((st) => { if (st === "SUBSCRIBED") { if (was) kickAll(); was = true; } });
-    // запасная пересверка: живые обновления приходят сами, поэтому редко
-    setInterval(() => { if (!document.hidden) kickAll(); }, 600000);
+      .subscribe((st) => { live = st === "SUBSCRIBED"; if (live) { if (was) kickAll(); was = true; } });
+    // v46 (агент скорости): запасная пересверка только если живые обновления не подключены (раньше всё перечитывалось каждые 10 мин: ~13 тыс. запросов в день)
+    setInterval(() => { if (!document.hidden && !live) kickAll(); }, 600000);
     let hiddenAt = 0;
-    document.addEventListener("visibilitychange", () => { if (document.hidden) hiddenAt = Date.now(); else if (Date.now() - hiddenAt > 30000) kickAll(); });
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) { hiddenAt = Date.now(); return; }
+      const away = Date.now() - hiddenAt;
+      if (away > 30000 && (!live || away > 15 * 60e3)) kickAll();
+      // v46: двухфакторку включили на другом устройстве, а эта вкладка вошла без кода: база отдаёт пустое, просим код
+      if (away > 30000 && account) needMfa().then((x) => { if (x) showMfa(async () => location.reload()); }, () => {});
+    });
   }
 
   // ---------- user ----------
@@ -180,7 +187,7 @@
   function makeRoom() {
     let state = {}, joined = false;
     const fns = new Set();
-    const ch = sb.channel("online", { config: { presence: { key: account.uid } } });
+    const ch = sb.channel("online", { config: { private: true, presence: { key: account.uid } } }); // v46: приватный канал (только участники)
     const peers = () => { const st = ch.presenceState(); return Object.keys(st).map((k) => ({ peer: k, by: k, kind: "viewer", isMe: k === account.uid, sameTab: false, guest: false, presence: (st[k] && (st[k].find((m) => m && !m.away) || st[k][0])) || {}, updatedAt: Date.now() })); };
     const emit = () => { const ps = peers(); fns.forEach((f) => { try { f({ peers: ps, joined: [], left: [], updated: [] }); } catch {} }); };
     ch.on("presence", { event: "sync" }, emit).subscribe(async (st) => { if (st === "SUBSCRIBED") { joined = true; try { await ch.track(state); } catch {} } });
@@ -196,7 +203,7 @@
   const typCh = {};
   window.SISTEMA_TYPING = Object.freeze({
     join(gid, cb) {
-      const ch = sb.channel("typing-" + gid, { config: { broadcast: { self: false } } });
+      const ch = sb.channel("typing-" + gid, { config: { private: true, broadcast: { self: false } } }); // v46: только своя группа
       ch.on("broadcast", { event: "typing" }, (m) => { try { cb((m && m.payload) || {}); } catch {} }).subscribe();
       typCh[gid] = ch;
       return () => { if (typCh[gid] === ch) delete typCh[gid]; try { sb.removeChannel(ch); } catch {} };
@@ -270,7 +277,7 @@
   window.SISTEMA_FN = async (body) => {
     try {
       const { data, error } = await sb.functions.invoke("sys", { body });
-      if (error) { let m = ""; try { const j = await error.context.json(); m = j && j.error; } catch {} return { ok: false, error: m || L("Нет связи с сервером. Попробуй ещё раз.", "No connection to the server. Try again.") }; }
+      if (error) { let m = ""; try { const j = await error.context.json(); m = j && j.error; } catch {} if (/двухфакторн/i.test(m || "")) needMfa().then((x) => { if (x) showMfa(async () => location.reload()); }, () => {}); return { ok: false, error: m || L("Нет связи с сервером. Попробуй ещё раз.", "No connection to the server. Try again.") }; }
       return data || { ok: false, error: L("Пустой ответ сервера.", "Empty server response.") };
     } catch { return { ok: false, error: L("Нет связи с сервером. Попробуй ещё раз.", "No connection to the server. Try again.") }; }
   };

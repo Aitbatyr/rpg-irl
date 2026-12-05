@@ -81,8 +81,10 @@ const sinceSix = () => Math.floor((now() - (toUTC(today()) - TZ + DAY_H * 3600e3
 function oddDay(pid, d, p) {
   const doneMin = (tasksBy[pid] || []).filter((t) => t.date === d && isNewQ(t) && countsTask(t)).reduce((a, t) => a + t.m, 0);
   if (doneMin > ODD_MIN) return "больше 10 ч задач за день";
-  const x = p.allByDay[d] || 0;
-  let sum = 0, n = 0; for (let i = 1; i <= 14; i++) { const dd = addDays(d, -i); if (dd < joinedOf(pid)) break; sum += p.allByDay[dd] || 0; n++; }
+  // v45: опыт ачивок не считаем: его выдаёт сам сайт, накрутить нельзя, а в день ачивок он давал ложное «вдвое выше обычного»
+  const qx = (dd) => Math.max(0, (p.allByDay[dd] || 0) - ACH.reduce((a, c) => a + (p.ach[c.k] === dd ? c.xp : 0), 0));
+  const x = qx(d);
+  let sum = 0, n = 0; for (let i = 1; i <= 14; i++) { const dd = addDays(d, -i); if (dd < joinedOf(pid)) break; sum += qx(dd); n++; }
   const avg = n >= 3 ? sum / n : 0;
   if (avg >= 10 && x >= 100 && x >= avg * 2) return "опыт вдвое выше обычного";
   return "";
@@ -330,12 +332,18 @@ const mainPid = () => me || viewId;
 const fold = (key, sum, body) => '<details class="fold" data-key="' + key + '"' + (openKeys.has(key) ? " open" : "") + "><summary>" + sum + "</summary>" + body + "</details>";
 const plQuest = (n) => ruPl(n, "квест", "квеста", "квестов");
 const NEWS = [
-  { v: 45, date: "2026-12-05", title: "Смена пароля", items: [
-    "Исправлено: ссылка «Reset password» из письма открывала поле нового пароля, и оно сразу пропадало.",
+  { v: 45, date: "2026-12-05", title: "Защита аккаунта и порядок в группе", items: [
+    "Двухфакторная защита: ⚙ Настройки → «Безопасность» → «Включить». При входе кроме пароля нужен код из приложения на телефоне (Google Authenticator и похожие), так что без телефона в аккаунт не войти, даже если пароль украдут.",
+    "При входе и регистрации появилась проверка «не робот» от Cloudflare. Обычно она проходит сама, ничего нажимать не надо. Сайт стал строже к чужому коду и встраиванию в другие сайты, а в базе закрыта лазейка, через которую можно было обойти проверки.",
+    "Роли в группе переименованы: 👑 Глава и ⭐ Модератор (вместо «Лидера» и «Помощника»).",
+    "«Проверка» → «Лента друзей»: теперь там и выполненные этапы сюжетных квестов друзей, их можно оспорить прямо из ленты.",
+    "Чат группы: кнопка ↓ теперь по центру над полем ввода и не закрывает аватарки. Дневник: переключатель «Мои / Друзья» больше не прыгает.",
+    "Исправлено: «необычно много» срабатывало в день, когда открывались ачивки. Теперь их опыт не считается.",
   ] },
   { v: 44, date: "2026-12-05", title: "Вход и регистрация", items: [
     "Регистрация и вход стали понятнее: ошибки пишутся по-человечески (неверный пароль, почта уже занята, письмо не подтверждено), а письмо с подтверждением можно отправить ещё раз прямо с экрана входа.",
     "Если ссылка из письма устарела, сайт скажет об этом и предложит запросить новую. После смены пароля вход происходит сам.",
+    "Исправлено: ссылка «Reset password» из письма открывала поле нового пароля, и оно сразу пропадало.",
   ] },
   { v: 43, date: "2026-12-05", title: "Tieryx", items: [
     "Сайт теперь называется Tieryx и живёт на своём адресе: tieryx.com. Старый адрес сам перекидывает на новый.",
@@ -1263,7 +1271,7 @@ const ACT = {
   },
   async approve(ctx, b) {
     const { pl, info } = await myCtx(ctx);
-    const r = roleIn(info, pl.pid); if (r !== "lead" && r !== "helper") no("Принимать заявки могут лидер и помощники.");
+    const r = roleIn(info, pl.pid); if (r !== "lead" && r !== "helper") no("Принимать заявки могут глава и модераторы.");
     const u = String(b.uid || ""), req = await ctx.get("g/" + pl.gid + "/req/" + u);
     if (!req) no("Заявки уже нет.");
     const tp = await ctx.get("pl/" + u);
@@ -1279,7 +1287,7 @@ const ACT = {
   },
   async reject(ctx, b) {
     const { pl, info } = await myCtx(ctx);
-    const r = roleIn(info, pl.pid); if (r !== "lead" && r !== "helper") no("Отклонять заявки могут лидер и помощники.");
+    const r = roleIn(info, pl.pid); if (r !== "lead" && r !== "helper") no("Отклонять заявки могут глава и модераторы.");
     const u = String(b.uid || "");
     await ctx.del("g/" + pl.gid + "/req/" + u);
     const tp = await ctx.get("pl/" + u);
@@ -1291,7 +1299,7 @@ const ACT = {
     const r = roleIn(info, pl.pid), t = info && info.members[b.pid];
     if (!t) no("Такого участника нет.");
     if (b.pid === pl.pid) no("Себя исключить нельзя.");
-    if (!(r === "lead" || (r === "helper" && t.role === "member"))) no("Исключать может лидер, а помощник только обычных участников.");
+    if (!(r === "lead" || (r === "helper" && t.role === "member"))) no("Исключать может глава, а модератор только обычных участников.");
     await leaveOne(ctx, pl.gid, info, members, b.pid);
     await sysMsg(ctx, pl.gid, t.name + " исключён из группы (" + pl.name + ")");
     return {};
@@ -1299,7 +1307,7 @@ const ACT = {
   async leave(ctx) {
     const { pl, info, members } = await myCtx(ctx);
     if (!info) no("Ты не в группе.");
-    if (pl.role === "lead" && members.length > 1) no("Сначала передай лидерство другому участнику.");
+    if (pl.role === "lead" && members.length > 1) no("Сначала передай роль главы другому участнику.");
     await leaveOne(ctx, pl.gid, info, members, pl.pid);
     if (members.length > 1) await sysMsg(ctx, pl.gid, pl.name + " вышел из группы");
     else await disband(ctx, pl.gid, info);
@@ -1307,28 +1315,28 @@ const ACT = {
   },
   async role(ctx, b) {
     const { pl, info } = await myCtx(ctx);
-    if (roleIn(info, pl.pid) !== "lead") no("Роли меняет только лидер.");
+    if (roleIn(info, pl.pid) !== "lead") no("Роли меняет только глава.");
     const t = info.members[b.pid]; if (!t || t.role === "lead") no("Такого участника нет.");
     const role = b.role === "helper" ? "helper" : "member";
     t.role = role; await ctx.put("g/" + pl.gid + "/info", info);
     const tp = await ctx.get("pl/" + t.uid); if (tp) await ctx.put("pl/" + t.uid, { ...tp, role });
-    await sysMsg(ctx, pl.gid, role === "helper" ? t.name + " теперь помощник" : t.name + " больше не помощник");
+    await sysMsg(ctx, pl.gid, role === "helper" ? t.name + " теперь модератор" : t.name + " больше не модератор");
     return {};
   },
   async lead(ctx, b) {
     const { pl, info } = await myCtx(ctx);
-    if (roleIn(info, pl.pid) !== "lead") no("Передать лидерство может только лидер.");
+    if (roleIn(info, pl.pid) !== "lead") no("Передать роль главы может только глава.");
     const t = info.members[b.pid]; if (!t || b.pid === pl.pid) no("Такого участника нет.");
     t.role = "lead"; info.members[pl.pid].role = "helper"; info.lead = b.pid;
     await ctx.put("g/" + pl.gid + "/info", info);
     const tp = await ctx.get("pl/" + t.uid); if (tp) await ctx.put("pl/" + t.uid, { ...tp, role: "lead" });
     await ctx.put("pl/" + ctx.uid, { ...pl, role: "helper" });
-    await sysMsg(ctx, pl.gid, pl.name + " передал лидерство: теперь лидер " + t.name);
+    await sysMsg(ctx, pl.gid, pl.name + " передал роль главы: теперь глава " + t.name);
     return {};
   },
   async edit(ctx, b) {
     const { pl, info } = await myCtx(ctx);
-    if (roleIn(info, pl.pid) !== "lead") no("Оформление меняет только лидер.");
+    if (roleIn(info, pl.pid) !== "lead") no("Оформление меняет только глава.");
     const name = str(b.name, 30); if (name.length < 2) no("Название от 2 символов.");
     info.name = name; info.about = str(b.about, 200);
     if (EMB.includes(b.emb)) info.emb = b.emb;
@@ -1338,7 +1346,7 @@ const ACT = {
   },
   async invite(ctx) {
     const { pl, info } = await myCtx(ctx);
-    if (roleIn(info, pl.pid) !== "lead") no("Новую ссылку делает только лидер.");
+    if (roleIn(info, pl.pid) !== "lead") no("Новую ссылку делает только глава.");
     const old = info.inv;
     info.inv = await newInvite(ctx, pl.gid);
     await ctx.put("g/" + pl.gid + "/info", info);
