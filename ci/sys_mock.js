@@ -1,9 +1,9 @@
 // СГЕНЕРИРОВАНО fn/mkcore.py: серверная логика v28 для тестов сайта
 (() => {
 const { makeCore } = (() => {
-// СГЕНЕРИРОВАНО fn/mkcore.py из index.html (APP_VERSION 44). Не править руками: меняй index.html и пересобирай.
+// СГЕНЕРИРОВАНО fn/mkcore.py из index.html (APP_VERSION 45). Не править руками: меняй index.html и пересобирай.
 // Тот же код подсчёта опыта, что в браузере. Сервер (функция sys) и тесты считают им опыт игроков.
-const CORE_VERSION = 44;
+const CORE_VERSION = 45;
 function makeCore(clock) {
   "use strict";
   const noop = () => {};
@@ -283,7 +283,7 @@ let storyFormOpen = false, proofOpen = null, extendOpen = null, delConfirm = nul
 let pickDismissed = false, reclaiming = false, ensuring = false;
 const lastLevel = {};
 const lastHtml = {};
-const APP_VERSION = 44;
+const APP_VERSION = 45;
 let remEdit = null;
 let tab = "today", friendId = null, verifyCount = 0, adminPend = 0;
 let openGrp = "", editTask = null, tplEdit = null, linkAvail = false;
@@ -330,6 +330,9 @@ const mainPid = () => me || viewId;
 const fold = (key, sum, body) => '<details class="fold" data-key="' + key + '"' + (openKeys.has(key) ? " open" : "") + "><summary>" + sum + "</summary>" + body + "</details>";
 const plQuest = (n) => ruPl(n, "квест", "квеста", "квестов");
 const NEWS = [
+  { v: 45, date: "2026-12-05", title: "Смена пароля", items: [
+    "Исправлено: ссылка «Reset password» из письма открывала поле нового пароля, и оно сразу пропадало.",
+  ] },
   { v: 44, date: "2026-12-05", title: "Вход и регистрация", items: [
     "Регистрация и вход стали понятнее: ошибки пишутся по-человечески (неверный пароль, почта уже занята, письмо не подтверждено), а письмо с подтверждением можно отправить ещё раз прямо с экрана входа.",
     "Если ссылка из письма устарела, сайт скажет об этом и предложит запросить новую. После смены пароля вход происходит сам.",

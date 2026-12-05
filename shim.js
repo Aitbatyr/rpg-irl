@@ -307,10 +307,64 @@
     : /should be different|same.*password/i.test(t) ? L("Новый пароль должен отличаться от старого.", "The new password must be different from the old one.")
     : /Password should|weak/i.test(t) ? L("Пароль слишком короткий или простой: от 6 символов.", "The password is too short or simple: 6+ characters.")
     : /invalid format|validate email|invalid.*email/i.test(t) ? L("Проверь почту: похоже, в ней опечатка.", "Check the email: it looks like there's a typo.")
+    : /captcha/i.test(t) ? L("Проверка «не робот» не прошла. Попробуй ещё раз.", "The “not a robot” check failed. Try again.")
     : RE_RATE.test(t) ? L("Слишком часто. Подожди минуту и попробуй ещё раз.", "Too many attempts. Wait a minute and try again.")
     : /fetch|network/i.test(t) ? L("Нет связи. Проверь интернет и попробуй ещё раз.", "No connection. Check your internet and try again.")
     : L("Ошибка: ", "Error: ") + t;
   let resendEmail = "", coolUntil = 0;
+  // v45: капча Cloudflare Turnstile на входе, регистрации и письмах (ключ в config.js). Не загрузилась: шлём без неё
+  const CAP_KEY = CFG.captcha || "";
+  let capTok = "", capW = null, capLoad = null;
+  const capScript = () => {
+    if (!CAP_KEY || location.protocol === "file:") return Promise.resolve(false);
+    if (!capLoad) capLoad = new Promise((res) => { const sc = document.createElement("script"); sc.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit"; sc.async = true; sc.onload = () => res(true); sc.onerror = () => res(false); document.head.appendChild(sc); setTimeout(() => res(!!window.turnstile), 15000); });
+    return capLoad;
+  };
+  async function capMount() {
+    try { if (capW != null && window.turnstile) window.turnstile.remove(capW); } catch {}
+    capTok = ""; capW = null;
+    const el = document.getElementById("authCap"); if (!el) return;
+    if (!(await capScript()) || !window.turnstile || !document.body.contains(el)) return;
+    try { capW = window.turnstile.render(el, { sitekey: CAP_KEY, theme: "dark", size: "flexible", language: L("ru", "en"), callback: (t) => { capTok = t; }, "expired-callback": () => { capTok = ""; }, "error-callback": () => { capTok = ""; } }); } catch { capW = null; }
+  }
+  const capOpt = () => (capTok ? { captchaToken: capTok } : {});
+  const capReset = () => { capTok = ""; try { if (capW != null && window.turnstile) window.turnstile.reset(capW); } catch {} };
+  async function capReady(m) {
+    if (capW == null || capTok) return true;
+    m.textContent = L("Секунду: проверяем, что ты не робот…", "One sec: checking you're not a robot…");
+    for (let i = 0; i < 25 && !capTok; i++) await new Promise((r) => setTimeout(r, 300));
+    if (capTok) { m.textContent = ""; return true; }
+    m.textContent = L("Подтверди, что ты не робот: окошко над кнопками.", "Confirm you're not a robot: the box above the buttons.");
+    return false;
+  }
+  // v45: двухфакторная защита (код из приложения). Пароль верный, а уровень входа aal1: просим код, пока не введёт, сайт не открываем
+  async function needMfa() {
+    try { const { data } = await sb.auth.mfa.getAuthenticatorAssuranceLevel(); return !!data && data.nextLevel === "aal2" && data.currentLevel !== "aal2"; } catch { return false; }
+  }
+  async function mfaVerify(code) {
+    const { data: fs, error: e1 } = await sb.auth.mfa.listFactors(); if (e1) throw e1;
+    const f = ((fs && fs.totp) || []).find((x) => x.status === "verified"); if (!f) throw new Error("no factor");
+    const { error } = await sb.auth.mfa.challengeAndVerify({ factorId: f.id, code }); if (error) throw error;
+  }
+  function showMfa(after) {
+    let ov = document.getElementById("authOv");
+    if (!ov) { ov = document.createElement("div"); ov.id = "authOv"; document.body.appendChild(ov); }
+    ov.innerHTML = '<form class="box" id="mfaForm" autocomplete="off"><h1>TIERYX<span style="color:var(--sys,#5ec8ff)">.</span></h1>' +
+      '<div style="font-size:14px;color:var(--muted,#7f95ba)">' + L("Двухфакторная защита: введи 6 цифр из приложения-аутентификатора.", "Two-factor protection: enter the 6 digits from your authenticator app.") + "</div>" +
+      '<input type="text" id="mfaCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="123456" required>' +
+      '<div class="msg" id="mfaMsg"></div><div class="row"><button class="btn" type="submit">' + L("Войти", "Sign in") + '</button><button class="btn ghost" type="button" id="mfaOut">' + L("Выйти", "Sign out") + "</button></div></form>";
+    const f = document.getElementById("mfaForm"), m = document.getElementById("mfaMsg"), c = document.getElementById("mfaCode");
+    c.focus();
+    document.getElementById("mfaOut").onclick = async () => { await sb.auth.signOut().catch(() => {}); location.reload(); };
+    f.onsubmit = async (e) => {
+      e.preventDefault();
+      const code = c.value.replace(/\D/g, "");
+      if (code.length !== 6) { m.textContent = L("Нужно 6 цифр.", "6 digits needed."); return; }
+      const btn = f.querySelector('button[type="submit"]'); btn.disabled = true; m.textContent = "";
+      try { await mfaVerify(code); ov.remove(); await after(); }
+      catch (err) { const t = String((err && err.message) || err); m.textContent = /invalid|expired|code/i.test(t) ? L("Код не подошёл. Проверь время на телефоне и введи новый.", "Wrong code. Check your phone's time and enter a new one.") : authErr(t); c.value = ""; c.focus(); btn.disabled = false; }
+    };
+  }
   const cool = (btn) => { const left = Math.ceil((coolUntil - Date.now()) / 1000); if (left > 0) { btn.disabled = true; btn.textContent = btn.dataset.t + " (" + left + ")"; setTimeout(() => cool(btn), 1000); } else { btn.disabled = false; btn.textContent = btn.dataset.t; } };
   function showLogin(msg) {
     let ov = document.getElementById("authOv");
@@ -320,12 +374,14 @@
       '<div style="font-size:14px;color:var(--muted,#7f95ba)">' + (reset ? L("Придумай новый пароль.", "Choose a new password.") : mode === "up" ? L("Создай аккаунт: почта и пароль от 6 символов.", "Create an account: email and a password of 6+ characters.") : L("Вход в Tieryx.", "Sign in to Tieryx.")) + "</div>" +
       (reset ? "" : '<input type="email" id="authEmail" placeholder="' + L("Почта", "Email") + '" required autocomplete="email">') +
       '<input type="password" id="authPass" placeholder="' + (reset ? L("Новый пароль", "New password") : L("Пароль", "Password")) + '" required minlength="6" autocomplete="' + (mode === "in" ? "current-password" : "new-password") + '">' +
+      (reset ? "" : '<div id="authCap" style="min-height:0"></div>') +
       '<div class="msg" id="authMsg">' + esc(msg || "") + "</div>" +
       '<div class="row"><button class="btn" type="submit">' + (reset ? L("Сохранить", "Save") : mode === "up" ? L("Создать аккаунт", "Create account") : L("Войти", "Sign in")) + "</button>" +
       (reset ? "" : '<button class="btn ghost" type="button" id="authSwitch">' + (mode === "up" ? L("У меня уже есть аккаунт", "I already have an account") : L("Создать аккаунт", "Create account")) + "</button>") + "</div>" +
       (mode === "in" ? '<button class="lnk" type="button" id="authForgot">' + L("Забыл пароль", "Forgot password") + '</button>' : "") +
       (!reset && resendEmail ? '<button class="lnk" type="button" id="authResend" data-t="' + L("Отправить письмо ещё раз", "Send the email again") + '">' + L("Отправить письмо ещё раз", "Send the email again") + "</button>" : "") + "</form>";
     const f = document.getElementById("authForm"), m = document.getElementById("authMsg");
+    if (!reset) capMount();
     const sw = document.getElementById("authSwitch"); if (sw) sw.onclick = () => { mode = mode === "up" ? "in" : "up"; showLogin(); };
     const em = document.getElementById("authEmail"); if (em && resendEmail && !em.value) em.value = resendEmail;
     const fg = document.getElementById("authForgot");
@@ -333,7 +389,8 @@
       const email = (document.getElementById("authEmail").value || "").trim();
       if (!email) { m.textContent = L("Впиши почту, и я пришлю ссылку для нового пароля.", "Enter your email and I'll send a link to set a new password."); return; }
       fg.disabled = true;
-      const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname });
+      if (!(await capReady(m))) { cool(fg); return; }
+      const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname, ...capOpt() }); capReset();
       m.textContent = error ? authErr(String(error.message || error)) : L("Письмо отправлено на " + email + ". Открой ссылку из него на этом устройстве. Нет письма: проверь «Спам».", "Email sent to " + email + ". Open the link from it on this device. No email? Check Spam.");
       if (!error) coolUntil = Date.now() + 60e3; cool(fg);
     }; }
@@ -342,7 +399,8 @@
       const email = ((document.getElementById("authEmail") || {}).value || resendEmail || "").trim();
       if (!email) return;
       rs.disabled = true;
-      const { error } = await sb.auth.resend({ type: "signup", email, options: { emailRedirectTo: location.origin + location.pathname } });
+      if (!(await capReady(m))) { cool(rs); return; }
+      const { error } = await sb.auth.resend({ type: "signup", email, options: { emailRedirectTo: location.origin + location.pathname, ...capOpt() } }); capReset();
       m.textContent = error ? authErr(String(error.message || error)) : L("Письмо отправлено ещё раз на " + email + ". Нет письма: проверь «Спам».", "Sent again to " + email + ". No email? Check Spam.");
       if (!error) coolUntil = Date.now() + 60e3; cool(rs);
     }; }
@@ -352,7 +410,8 @@
       try {
         const password = document.getElementById("authPass").value;
         if (reset) {
-          const { error } = await sb.auth.updateUser({ password });
+          let { error } = await sb.auth.updateUser({ password });
+          if (error && /aal2|assurance/i.test(String(error.message || error))) { showMfa(async () => { mode = "newpass"; showLogin(L("Код принят. Нажми «Сохранить» ещё раз.", "Code accepted. Tap “Save” again.")); }); return; }
           if (error) throw error;
           m.textContent = L("Пароль изменён. Входим…", "Password changed. Signing in…");
           mode = "in"; if (location.hash) history.replaceState(null, "", location.pathname + location.search);
@@ -360,7 +419,9 @@
           return;
         }
         const email = document.getElementById("authEmail").value.trim();
-        const r = mode === "up" ? await sb.auth.signUp({ email, password, options: { emailRedirectTo: location.origin + location.pathname } }) : await sb.auth.signInWithPassword({ email, password });
+        if (!(await capReady(m))) { btn.disabled = false; return; }
+        const r = mode === "up" ? await sb.auth.signUp({ email, password, options: { emailRedirectTo: location.origin + location.pathname, ...capOpt() } }) : await sb.auth.signInWithPassword({ email, password, options: capOpt() });
+        capReset();
         if (r.error) { if (/not confirmed/i.test(String(r.error.message))) resendEmail = email; throw r.error; }
         // Supabase на уже зарегистрированную почту отвечает «успехом» с пустым identities
         if (mode === "up" && !r.data.session && r.data.user && Array.isArray(r.data.user.identities) && !r.data.user.identities.length) throw new Error("already registered");
@@ -387,6 +448,7 @@
   }
   async function onSession() {
     if (account) return;
+    if (await needMfa()) { showMfa(onSession); return; }
     const a = await loadAccount();
     if (!a) { showLogin(L("Не удалось загрузить аккаунт. Обнови страницу.", "Couldn't load the account. Reload the page.")); return; }
     account = a;
@@ -394,8 +456,65 @@
     startRealtime();
     readyRes();
     addFooter();
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", () => mfaPanel(), { once: true }); else mfaPanel();
     watchBinding();
     if (account.admin) { setTimeout(ownerPanel, 1500); setInterval(() => { if (!document.hidden) ownerPanel(); }, 60000); }
+  }
+
+  // v45: ⚙ Настройки → «Безопасность»: включить и выключить двухфакторную защиту
+  let mfaSt = { step: "", fid: "", qr: "", secret: "", msg: "" };
+  async function mfaPanel() {
+    const box = document.getElementById("mfaBox"); if (!box || !account) return;
+    let on = null;
+    try { const { data } = await sb.auth.mfa.listFactors(); on = ((data && data.totp) || []).find((x) => x.status === "verified") || null; } catch {}
+    const msg = mfaSt.msg ? '<p class="hint" style="color:var(--gold,#ffcf5c);margin:6px 0 0">' + esc(mfaSt.msg) + "</p>" : "";
+    if (on) {
+      box.innerHTML = '<div class="setrow"><span><b>' + L("Двухфакторная защита: включена ✅", "Two-factor protection: on ✅") + '</b><span class="hint" style="display:block">' +
+        L("При входе на новом устройстве кроме пароля нужен код из приложения.", "Signing in on a new device needs a code from the app besides the password.") + "</span></span>" +
+        (mfaSt.step === "off" ? '<span style="display:flex;gap:6px;flex-wrap:wrap"><button type="button" class="btn sm no" id="mfaOffYes">' + L("Точно выключить", "Turn off") + '</button><button type="button" class="btn sm ghost" id="mfaOffNo">' + L("Отмена", "Cancel") + "</button></span>"
+          : '<button type="button" class="btn sm ghost" id="mfaOff">' + L("Выключить", "Turn off") + "</button>") + "</div>" + msg;
+      const b1 = document.getElementById("mfaOff"); if (b1) b1.onclick = () => { mfaSt = { step: "off", msg: "" }; mfaPanel(); };
+      const b2 = document.getElementById("mfaOffNo"); if (b2) b2.onclick = () => { mfaSt = { step: "", msg: "" }; mfaPanel(); };
+      const b3 = document.getElementById("mfaOffYes"); if (b3) b3.onclick = async () => {
+        b3.disabled = true;
+        const { error } = await sb.auth.mfa.unenroll({ factorId: on.id });
+        mfaSt = { step: "", msg: error ? authErr(String(error.message || error)) : L("Двухфакторная защита выключена.", "Two-factor protection is off.") };
+        if (!error) await sb.auth.refreshSession().catch(() => {});
+        mfaPanel();
+      };
+      return;
+    }
+    if (mfaSt.step === "add" && mfaSt.fid) {
+      box.innerHTML = '<p class="hint" style="margin:0 0 8px">' + L("1. Открой приложение-аутентификатор (Google Authenticator, Microsoft Authenticator, Authy) и отсканируй QR-код.", "1. Open an authenticator app (Google Authenticator, Microsoft Authenticator, Authy) and scan the QR code.") + "</p>" +
+        '<img src="' + esc(mfaSt.qr) + '" alt="QR" width="180" height="180" style="background:#fff;padding:8px;border-radius:8px;display:block">' +
+        '<p class="hint" style="margin:8px 0 0">' + L("Не сканируется или нужен запасной ключ: впиши в приложение вручную и сохрани его в надёжном месте. С ним коды можно восстановить на новом телефоне.", "Can't scan, or want a backup: type this key into the app and keep it somewhere safe. It restores the codes on a new phone.") + "</p>" +
+        '<code style="display:block;word-break:break-all;user-select:all;margin:4px 0 10px;font-size:13px">' + esc(mfaSt.secret) + "</code>" +
+        '<p class="hint" style="margin:0 0 6px">' + L("2. Введи 6 цифр из приложения.", "2. Enter the 6 digits from the app.") + "</p>" +
+        '<span style="display:flex;gap:6px;flex-wrap:wrap"><input type="text" id="mfaNew" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="123456" style="width:110px">' +
+        '<button type="button" class="btn sm" id="mfaOk">' + L("Включить", "Turn on") + '</button><button type="button" class="btn sm ghost" id="mfaCancel">' + L("Отмена", "Cancel") + "</button></span>" + msg;
+      document.getElementById("mfaCancel").onclick = async () => { await sb.auth.mfa.unenroll({ factorId: mfaSt.fid }).catch(() => {}); mfaSt = { step: "", msg: "" }; mfaPanel(); };
+      document.getElementById("mfaOk").onclick = async (e) => {
+        const code = (document.getElementById("mfaNew").value || "").replace(/\D/g, "");
+        if (code.length !== 6) { mfaSt.msg = L("Нужно 6 цифр.", "6 digits needed."); mfaPanel(); return; }
+        e.target.disabled = true;
+        const { error } = await sb.auth.mfa.challengeAndVerify({ factorId: mfaSt.fid, code });
+        if (error) { mfaSt.msg = L("Код не подошёл. Проверь время на телефоне и введи новый.", "Wrong code. Check your phone's time and enter a new one."); mfaPanel(); return; }
+        mfaSt = { step: "", msg: L("Готово: защита включена. Сохрани запасной ключ, если ещё не сохранил.", "Done: protection is on. Keep the backup key if you haven't yet.") };
+        mfaPanel();
+      };
+      return;
+    }
+    box.innerHTML = '<div class="setrow"><span><b>' + L("Двухфакторная защита", "Two-factor protection") + '</b><span class="hint" style="display:block">' +
+      L("При входе кроме пароля нужен код из приложения на телефоне. Даже если пароль украдут, без телефона в аккаунт не войти.", "Signing in needs a code from an app on your phone besides the password. Even if someone steals the password, they can't get in without your phone.") +
+      '</span></span><button type="button" class="btn sm" id="mfaOn">' + L("Включить", "Turn on") + "</button></div>" + msg;
+    document.getElementById("mfaOn").onclick = async (e) => {
+      e.target.disabled = true;
+      try { const { data: old } = await sb.auth.mfa.listFactors(); for (const x of (old && old.all) || []) if (x.status !== "verified") await sb.auth.mfa.unenroll({ factorId: x.id }).catch(() => {}); } catch {}
+      const { data, error } = await sb.auth.mfa.enroll({ factorType: "totp", friendlyName: "Tieryx " + new Date().toISOString().slice(0, 10) });
+      if (error || !data) { mfaSt = { step: "", msg: authErr(String((error && error.message) || error)) }; mfaPanel(); return; }
+      mfaSt = { step: "add", fid: data.id, qr: data.totp.qr_code, secret: data.totp.secret, msg: "" };
+      mfaPanel();
+    };
   }
 
   function addFooter() {
