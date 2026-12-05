@@ -1,10 +1,10 @@
-// «Система» · service worker: только уведомления (ничего не кэширует)
+// Tieryx (ex-«Система») · service worker: только уведомления (ничего не кэширует)
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
 self.addEventListener("push", (e) => {
   let d = {};
   try { d = e.data ? e.data.json() : {}; } catch { d = { body: e.data ? e.data.text() : "" }; }
-  e.waitUntil(self.registration.showNotification(d.title || "Система", {
+  e.waitUntil(self.registration.showNotification(d.title || "Tieryx", {
     body: d.body || "", icon: "icon-192.png", badge: "icon-192.png", tag: d.tag || undefined, renotify: !!d.tag,
     data: { url: d.url || self.registration.scope },
   }));

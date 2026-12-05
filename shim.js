@@ -237,6 +237,8 @@
       const j = sub.toJSON();
       const { error } = await sb.from("push_subs").upsert({ uid: account.uid, endpoint: j.endpoint, sub: j, prefs: prefs || {} }, { onConflict: "endpoint" });
       if (error) throw error;
+      // v43 (05.12, переезд на tieryx.com): подписки со старого адреса помечены prefs.o = "old"; включил на новом сайте, старые убираем, иначе уведомления дублируются
+      await sb.from("push_subs").delete().eq("uid", account.uid).eq("prefs->>o", "old").neq("endpoint", j.endpoint).then(() => {}, () => {});
       return true;
     },
     disable: async () => { const sub = await curSub(); if (sub) { await sb.from("push_subs").delete().eq("endpoint", sub.endpoint); await sub.unsubscribe().catch(() => {}); } },
