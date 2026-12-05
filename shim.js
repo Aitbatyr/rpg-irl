@@ -296,27 +296,53 @@
 .authfoot button{background:none;border:0;color:inherit;text-decoration:underline;cursor:pointer;font:inherit}`;
   document.head.appendChild(css);
   let mode = "in";
+  // v43 (05.12): понятные ошибки входа и писем; повторная отправка письма с подтверждением; ссылки из писем, которые устарели
+  const RE_RATE = /rate limit|security purposes|only request this|too many/i;
+  const authErr = (t) => /Invalid login/i.test(t) ? L("Неверная почта или пароль.", "Wrong email or password.")
+    : /already registered|already been registered/i.test(t) ? L("Такая почта уже зарегистрирована. Нажми «У меня уже есть аккаунт».", "This email is already registered. Tap “I already have an account”.")
+    : /not confirmed/i.test(t) ? L("Почта ещё не подтверждена. Открой ссылку из письма или отправь письмо ещё раз.", "Your email isn't confirmed yet. Open the link from the email or send it again.")
+    : /should be different|same.*password/i.test(t) ? L("Новый пароль должен отличаться от старого.", "The new password must be different from the old one.")
+    : /Password should|weak/i.test(t) ? L("Пароль слишком короткий или простой: от 6 символов.", "The password is too short or simple: 6+ characters.")
+    : /invalid format|validate email|invalid.*email/i.test(t) ? L("Проверь почту: похоже, в ней опечатка.", "Check the email: it looks like there's a typo.")
+    : RE_RATE.test(t) ? L("Слишком часто. Подожди минуту и попробуй ещё раз.", "Too many attempts. Wait a minute and try again.")
+    : /fetch|network/i.test(t) ? L("Нет связи. Проверь интернет и попробуй ещё раз.", "No connection. Check your internet and try again.")
+    : L("Ошибка: ", "Error: ") + t;
+  let resendEmail = "", coolUntil = 0;
+  const cool = (btn) => { const left = Math.ceil((coolUntil - Date.now()) / 1000); if (left > 0) { btn.disabled = true; btn.textContent = btn.dataset.t + " (" + left + ")"; setTimeout(() => cool(btn), 1000); } else { btn.disabled = false; btn.textContent = btn.dataset.t; } };
   function showLogin(msg) {
     let ov = document.getElementById("authOv");
     if (!ov) { ov = document.createElement("div"); ov.id = "authOv"; document.body.appendChild(ov); }
     const reset = mode === "newpass";
-    ov.innerHTML = '<form class="box" id="authForm" autocomplete="on"><h1>' + L("СИСТЕМА", "SYSTEM") + '<span style="color:var(--sys,#5ec8ff)">.</span></h1>' +
-      '<div style="font-size:14px;color:var(--muted,#7f95ba)">' + (reset ? L("Придумай новый пароль.", "Choose a new password.") : mode === "up" ? L("Создай аккаунт: почта и пароль от 6 символов.", "Create an account: email and a password of 6+ characters.") : L("Вход в систему.", "Sign in to the System.")) + "</div>" +
+    ov.innerHTML = '<form class="box" id="authForm" autocomplete="on"><h1>TIERYX<span style="color:var(--sys,#5ec8ff)">.</span></h1>' +
+      '<div style="font-size:14px;color:var(--muted,#7f95ba)">' + (reset ? L("Придумай новый пароль.", "Choose a new password.") : mode === "up" ? L("Создай аккаунт: почта и пароль от 6 символов.", "Create an account: email and a password of 6+ characters.") : L("Вход в Tieryx.", "Sign in to Tieryx.")) + "</div>" +
       (reset ? "" : '<input type="email" id="authEmail" placeholder="' + L("Почта", "Email") + '" required autocomplete="email">') +
       '<input type="password" id="authPass" placeholder="' + (reset ? L("Новый пароль", "New password") : L("Пароль", "Password")) + '" required minlength="6" autocomplete="' + (mode === "in" ? "current-password" : "new-password") + '">' +
       '<div class="msg" id="authMsg">' + esc(msg || "") + "</div>" +
       '<div class="row"><button class="btn" type="submit">' + (reset ? L("Сохранить", "Save") : mode === "up" ? L("Создать аккаунт", "Create account") : L("Войти", "Sign in")) + "</button>" +
       (reset ? "" : '<button class="btn ghost" type="button" id="authSwitch">' + (mode === "up" ? L("У меня уже есть аккаунт", "I already have an account") : L("Создать аккаунт", "Create account")) + "</button>") + "</div>" +
-      (mode === "in" ? '<button class="lnk" type="button" id="authForgot">' + L("Забыл пароль", "Forgot password") + '</button>' : "") + "</form>";
+      (mode === "in" ? '<button class="lnk" type="button" id="authForgot">' + L("Забыл пароль", "Forgot password") + '</button>' : "") +
+      (!reset && resendEmail ? '<button class="lnk" type="button" id="authResend" data-t="' + L("Отправить письмо ещё раз", "Send the email again") + '">' + L("Отправить письмо ещё раз", "Send the email again") + "</button>" : "") + "</form>";
     const f = document.getElementById("authForm"), m = document.getElementById("authMsg");
     const sw = document.getElementById("authSwitch"); if (sw) sw.onclick = () => { mode = mode === "up" ? "in" : "up"; showLogin(); };
+    const em = document.getElementById("authEmail"); if (em && resendEmail && !em.value) em.value = resendEmail;
     const fg = document.getElementById("authForgot");
-    if (fg) fg.onclick = async () => {
+    if (fg) { fg.dataset.t = fg.textContent; cool(fg); fg.onclick = async () => {
       const email = (document.getElementById("authEmail").value || "").trim();
       if (!email) { m.textContent = L("Впиши почту, и я пришлю ссылку для нового пароля.", "Enter your email and I'll send a link to set a new password."); return; }
+      fg.disabled = true;
       const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname });
-      m.textContent = error ? L("Не получилось: ", "Failed: ") + error.message : L("Письмо отправлено. Открой ссылку из него на этом устройстве.", "Email sent. Open the link from it on this device.");
-    };
+      m.textContent = error ? authErr(String(error.message || error)) : L("Письмо отправлено на " + email + ". Открой ссылку из него на этом устройстве. Нет письма: проверь «Спам».", "Email sent to " + email + ". Open the link from it on this device. No email? Check Spam.");
+      if (!error) coolUntil = Date.now() + 60e3; cool(fg);
+    }; }
+    const rs = document.getElementById("authResend");
+    if (rs) { cool(rs); rs.onclick = async () => {
+      const email = ((document.getElementById("authEmail") || {}).value || resendEmail || "").trim();
+      if (!email) return;
+      rs.disabled = true;
+      const { error } = await sb.auth.resend({ type: "signup", email, options: { emailRedirectTo: location.origin + location.pathname } });
+      m.textContent = error ? authErr(String(error.message || error)) : L("Письмо отправлено ещё раз на " + email + ". Нет письма: проверь «Спам».", "Sent again to " + email + ". No email? Check Spam.");
+      if (!error) coolUntil = Date.now() + 60e3; cool(rs);
+    }; }
     f.onsubmit = async (e) => {
       e.preventDefault();
       const btn = f.querySelector('button[type="submit"]'); btn.disabled = true; m.textContent = "";
@@ -325,17 +351,22 @@
         if (reset) {
           const { error } = await sb.auth.updateUser({ password });
           if (error) throw error;
-          mode = "in"; ov.remove(); if (!account) await onSession();
+          m.textContent = L("Пароль изменён. Входим…", "Password changed. Signing in…");
+          mode = "in"; if (location.hash) history.replaceState(null, "", location.pathname + location.search);
+          setTimeout(async () => { ov.remove(); if (!account) await onSession(); }, 900);
           return;
         }
         const email = document.getElementById("authEmail").value.trim();
-        const r = mode === "up" ? await sb.auth.signUp({ email, password }) : await sb.auth.signInWithPassword({ email, password });
-        if (r.error) throw r.error;
-        if (!r.data.session) { m.textContent = L("Аккаунт создан. Подтверди почту по ссылке из письма и войди.", "Account created. Confirm your email with the link we sent, then sign in."); mode = "in"; return; }
+        const r = mode === "up" ? await sb.auth.signUp({ email, password, options: { emailRedirectTo: location.origin + location.pathname } }) : await sb.auth.signInWithPassword({ email, password });
+        if (r.error) { if (/not confirmed/i.test(String(r.error.message))) resendEmail = email; throw r.error; }
+        // Supabase на уже зарегистрированную почту отвечает «успехом» с пустым identities
+        if (mode === "up" && !r.data.session && r.data.user && Array.isArray(r.data.user.identities) && !r.data.user.identities.length) throw new Error("already registered");
+        if (!r.data.session) { resendEmail = email; coolUntil = Date.now() + 60e3; mode = "in"; showLogin(L("Почти готово: мы отправили письмо на " + email + ". Открой ссылку из него, и аккаунт заработает. Нет письма: проверь «Спам».", "Almost done: we sent an email to " + email + ". Open the link in it to activate the account. No email? Check Spam.")); return; }
         await onSession();
       } catch (err) {
         const t = String((err && err.message) || err);
-        m.textContent = /Invalid login/i.test(t) ? L("Неверная почта или пароль.", "Wrong email or password.") : /already registered/i.test(t) ? L("Такая почта уже зарегистрирована. Нажми «У меня уже есть аккаунт».", "This email is already registered. Tap “I already have an account”.") : /Password should/i.test(t) ? L("Пароль слишком короткий.", "The password is too short.") : L("Ошибка: ", "Error: ") + t;
+        if (resendEmail && /not confirmed/i.test(t) && !document.getElementById("authResend")) { showLogin(authErr(t)); return; }
+        m.textContent = authErr(t);
       }
       btn.disabled = false;
     };
@@ -447,8 +478,16 @@
     if (ev === "SIGNED_OUT" && account) location.reload();
   });
   (async () => {
+    // v43: ссылка из письма устарела или уже открыта: Supabase присылает #error=...&error_code=otp_expired
+    const hq = new URLSearchParams((location.hash || "").replace(/^#/, ""));
+    let linkMsg = "";
+    if (hq.get("error") || hq.get("error_code")) {
+      const code = hq.get("error_code") || "";
+      linkMsg = /expired/.test(code) || /expired|invalid/i.test(hq.get("error_description") || "") ? L("Ссылка из письма устарела или уже использована. Запроси новую.", "The link from the email has expired or was already used. Request a new one.") : L("Ссылка из письма не сработала. Запроси новую.", "The link from the email didn't work. Request a new one.");
+      history.replaceState(null, "", location.pathname + location.search);
+    }
     const { data } = await sb.auth.getSession();
     if (data && data.session && !/type=recovery/.test(location.hash)) await onSession();
-    else if (!document.getElementById("authOv")) showLogin();
+    else if (!document.getElementById("authOv")) showLogin(linkMsg);
   })();
 })();
